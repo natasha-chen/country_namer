@@ -12,6 +12,7 @@
 
 #include "protocol.h"
 #include "net_util.h"
+#include "socket.h"
 
 int has_name = 0; 
 int waiting_for_name = 0;
@@ -219,8 +220,7 @@ int main(int argc, char **argv) {
         port = atoi(argv[2]);
     }
 
-    int sockfd = connect_to_client(argv[1], port);
-
+    int sockfd = connect_to_server(port, argv[1]);
     if (sockfd == -1) {
         return 1;
     }

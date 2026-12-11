@@ -5,14 +5,14 @@ SERVER_OBJS = server.o players.o net_util.o protocol.o game.o socket.o
 CLIENT_OBJS = client.o net_util.o protocol.o socket.o
 TEST_OBJS = test_game.o game.o
 
-HEADERS = $(wildcard *.h)FLAGS = -Wall -Werror -g
+HEADERS = $(wildcard *.h)
 
-all: server clients
+all: server client test_game
 
 server: $(SERVER_OBJS)
 	$(CC) $(CFLAGS) -o $@ $(SERVER_OBJS)
 
-client: $(CLIENT_OBJS)s
+client: $(CLIENT_OBJS)
 	$(CC) $(CFLAGS) -o $@ $(CLIENT_OBJS)
 
 test_game: $(TEST_OBJS)
@@ -25,4 +25,4 @@ test_game: $(TEST_OBJS)
 
 .PHONY: clean all
 clean:
-	rm *.o server clients test_game
+	rm -f *.o server client test_game

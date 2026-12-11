@@ -8,8 +8,7 @@
 #define MIN_PLAYERS 2
 
 #ifndef PORT
-#define PORT 50995 
-// NEED TO ADD PORT AHHHHH (ze 5 numbers)
+#define PORT 54266
 #endif
 
 struct player;
