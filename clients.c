@@ -1,134 +1,273 @@
+// drafted with help from chatgpt (the function structure, and what to code in each function)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <arpa/inet.h>     /* inet_ntoa */
-#include <netdb.h>         /* gethostname */
+#include <signal.h>
+#include <errno.h>
+#include <sys/types.h>
 #include <sys/socket.h>
+#include <sys/select.h>
+#include <netdb.h>
 
-/*
- * COPIED FROM SOCKET.C
- */
+#include "protocol.h"
+#include "net_util.h"
 
-/*
- * Initialize a server address associated with the given port.
- */
-struct sockaddr_in *init_server_addr(int port) {
-    struct sockaddr_in *addr = malloc(sizeof(struct sockaddr_in));
+int has_name = 0; 
+int waiting_for_name = 0;
+int running = 1;
 
-    // Allow sockets across machines.
-    addr->sin_family = AF_INET;
-    // The port the process will listen on.
-    addr->sin_port = htons(port);
-    // Clear this field; sin_zero is used for padding for the struct.
-    memset(&(addr->sin_zero), 0, 8);
+char server_buf[MAX_LINE + 1];
+int server_buf_len = 0;
 
-    // Listen on all network interfaces.
-    addr->sin_addr.s_addr = INADDR_ANY;
-
-    return addr;
+// display scoreboard 
+ void show_scores(const char *scores){
+    printf("\nScores:\n");
+    while (*scores != '\0') {
+        if (*scores == ',') {
+            printf("\n");
+        } else if (*scores == ':') {
+            printf(": ");
+        } else {
+            putchar(*scores);
+        }
+        scores++;
+    }
+    printf("\n");
 }
 
-/*
- * Create and setup a socket for a server to listen on.
- */
-int set_up_server_socket(struct sockaddr_in *self, int num_queue) {
-    int soc = socket(AF_INET, SOCK_STREAM, 0);
-    if (soc < 0) {
-        perror("socket");
-        exit(1);
+// message from server
+ void show_server_line(const char *line){
+    char cmd[MAX_LINE];
+    const char *arg;
+
+    // split message
+    if(parse_line(line, cmd, sizeof(cmd), &arg) == -1){
+        return; 
+    }
+    
+    // server said name req, ok or bad
+    if (strcmp(cmd, "NAMEREQ") == 0) {
+        waiting_for_name = 1;
+        printf("Enter username: ");
+    } else if (strcmp(cmd, "NAMEOK") == 0) {
+        has_name = 1;
+        waiting_for_name = 0;
+        printf("Welcome, %s!\n", arg);
+    } else if (strcmp(cmd, "NAMEBAD") == 0) {
+        has_name = 0; // no name
+        waiting_for_name = 1; // still waiting
+        if (strcmp(arg, "TAKEN") == 0) { 
+            printf("Username already taken.\n");
+        } else {
+            printf("Invalid username.\n");
+        }
+        printf("Enter another username: ");
+    } else if (strcmp(cmd, "JOIN") == 0) { // server accepted name +  player reg
+        printf("%s joined the game.\n", arg);
+
+    } else if (strcmp(cmd, "LEAVE") == 0) { // player disconnect
+        printf("%s left the game.\n", arg);
+
+    } else if (strcmp(cmd, "WAITING") == 0) { // not enough people
+        printf("Waiting for %s more player(s).\n", arg);
+    } else if (strcmp(cmd, "ROUND") == 0) { // game start
+        int round;
+        char letter;
+        char country[MAX_LINE];
+        // server send propper message for round
+        if (sscanf(arg, "%d %c %255[^\n]", &round, &letter, country) == 3) {
+            printf("\nRound %d\n", round);
+            printf("Current country: %s\n", country);
+            printf("Name a country starting with %c:\n", letter);
+        }
+    } else if (strcmp(cmd, "WRONG") == 0) { // cases for unaccepted answer
+        if (strcmp(arg, "LETTER") == 0) {
+            printf("Wrong starting letter.\n");
+        } else if (strcmp(arg, "NOTCOUNTRY") == 0) {
+            printf("Invalid country.\n");
+        } else if (strcmp(arg, "USED") == 0) {
+            printf("Country already used.\n");
+        } else if (strcmp(arg, "NOGAME") == 0) { 
+            printf("No active game.\n");
+        } else {
+            printf("Incorrect guess: %s\n", arg);
+        }
+    } else if (strcmp(cmd, "WINNER") == 0) { // someone got to 3
+        char username[MAX_NAME + 1];
+        char country[MAX_LINE];
+
+        if (sscanf(arg, "%15s %255[^\n]", username, country) == 2) {
+            printf("%s wins the round with %s!\n", username, country);
+        }
+
+    } else if (strcmp(cmd, "SCORES") == 0) { // print score
+        show_scores(arg);
+
+    } else if (strcmp(cmd, "GAMEOVER") == 0) { // end game 
+        printf("\nGame over! %s wins!\n", arg);
+    } else if (strcmp(cmd, "ERR") == 0) { // err check
+        printf("Server error: %s\n", arg);
+
+    } else { // check again
+        printf("Server: %s\n", line);
     }
 
-    // Make sure we can reuse the port immediately after the
-    // server terminates. Avoids the "address in use" error
-    int on = 1;
-    int status = setsockopt(soc, SOL_SOCKET, SO_REUSEADDR,
-                            (const char *) &on, sizeof(on));
-    if (status < 0) {
-        perror("setsockopt");
-        exit(1);
-    }
-
-    // Associate the process with the address and a port
-    if (bind(soc, (struct sockaddr *)self, sizeof(*self)) < 0) {
-        // bind failed; could be because port is in use.
-        perror("bind");
-        exit(1);
-    }
-
-    // Set up a queue in the kernel to hold pending connections.
-    if (listen(soc, num_queue) < 0) {
-        // listen failed
-        perror("listen");
-        exit(1);
-    }
-
-    return soc;
+    fflush(stdout); // clean out the cursor 
 }
 
+// read server data and line extraction
+void handle_server_data(int sockfd) {
+    // call buf_fill from net_util.c 
+    int result = buf_fill(sockfd, server_buf, &server_buf_len);
 
-/*
- * Wait for and accept a new connection.
- * Return -1 if the accept call failed.
- */
-int accept_connection(int listenfd) {
-    struct sockaddr_in peer;
-    unsigned int peer_len = sizeof(peer);
-    peer.sin_family = AF_INET;
+    if (result == 0) {
+        printf("\nServer closed the connection.\n");
+        running = 0;
+        return;
+    }
+    if (result == -2) {
+        fprintf(stderr, "Server message too long.\n");
+        running = 0;
+        return;
+    }
+    if (result < 0) {
+        perror("read");
+        running = 0;
+        return;
+    }
+    char line[MAX_LINE + 1];
+    while (buf_extract_line(server_buf, &server_buf_len, line, sizeof(line)) == 1) {
+        show_server_line(line);
+    }
+}
 
-    fprintf(stderr, "Waiting for a new connection...\n");
-    int client_socket = accept(listenfd, (struct sockaddr *)&peer, &peer_len);
-    if (client_socket < 0) {
-        perror("accept");
-        return -1;
+// read user input and sends to server
+void handle_user_line(int sockfd) {
+    char input[MAX_LINE + 1];
+    char message[MAX_LINE + 1];
+
+    if (fgets(input, sizeof(input), stdin) == NULL) {
+        send_line(sockfd, "QUIT");
+        running = 0;
+        return;
+    }
+    // Reject input that did not fit in the buffer
+    if (strchr(input, '\n') == NULL && !feof(stdin)) {
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF) {
+            // discard leftover characters from stdin one by one until '\n' or EOF,
+            // so the rest of the line isn't read as a new guess next time
+        }
+        printf("Input too long.\n");
+        return;
+    }
+    input[strcspn(input, "\r\n")] = '\0';
+    // check if user type quit 
+    if (strcmp(input, "/quit") == 0) {
+        send_line(sockfd, "QUIT");
+        running = 0;
+        return;
+    }
+    // to make sure user has username
+    if (!has_name) {
+        if (!waiting_for_name) {
+            printf("Waiting for server response.\n");
+            return;
+        }
+        if (!valid_username(input)) {
+            printf("Invalid username. Try again: ");
+            fflush(stdout);
+            return;
+        }
+        snprintf(message, sizeof(message), "NAME %s", input);
+        waiting_for_name = 0;
+    // if they have name then its a guess in a game
     } else {
-        fprintf(stderr,
-            "New connection accepted\n");
-            /*"New connection accepted from %s:%d\n",
-            inet_ntoa(peer.sin_addr),
-            ntohs(peer.sin_port));
-            */
-        return client_socket;
+        if (strlen(input) + strlen("GUESS ") >= MAX_LINE) {
+            printf("Guess too long.\n");
+            return;
+        }
+
+        snprintf(message, sizeof(message), "GUESS %s", input);
+    }
+    // send meesage back with socket
+    if (send_line(sockfd, message) == -1) {
+        fprintf(stderr, "Could not send message.\n");
+        running = 0;
     }
 }
 
-
-/******************************************************************************
- * Client-specific functions
- *****************************************************************************/
-/*
- * Create a socket and connect to the server indicated by the port and hostname
- */
-int connect_to_server(int port, const char *hostname) {
-    int soc = socket(AF_INET, SOCK_STREAM, 0);
-    if (soc < 0) {
-        perror("socket");
-        exit(1);
-    }
-    struct sockaddr_in addr;
-
-    // Allow sockets across machines.
-    addr.sin_family = AF_INET;
-    // The port the server will be listening on.
-    addr.sin_port = htons(port);
-    // Clear this field; sin_zero is used for padding for the struct.
-    memset(&(addr.sin_zero), 0, 8);
-
-    // Lookup host IP address.
-    struct hostent *hp = gethostbyname(hostname);
-    if (hp == NULL) {
-        fprintf(stderr, "unknown host %s\n", hostname);
-        exit(1);
+int main(int argc, char **argv) {
+    if (argc < 2 || argc > 3) {
+        fprintf(stderr, "Usage: %s hostname [port]\n", argv[0]);
+        return 1;
     }
 
-    addr.sin_addr = *((struct in_addr *) hp->h_addr);
+    signal(SIGPIPE, SIG_IGN);
 
-    // Request connection to server.
-    if (connect(soc, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
-        perror("connect");
-        exit(1);
+    // Avoid buffered stdin hiding input from select().
+    setvbuf(stdin, NULL, _IONBF, 0);
+
+    // char default_port[32];
+    // sprintf(default_port, "%d", PORT);
+
+    // const char *port = default_port;
+
+    int port = PORT;
+    if (argc == 3) {
+        port = atoi(argv[2]);
     }
 
-    return soc;
+    int sockfd = connect_to_client(argv[1], port);
+
+    if (sockfd == -1) {
+        return 1;
+    }
+
+    if (sockfd >= FD_SETSIZE) {
+        fprintf(stderr, "Socket descriptor too large.\n");
+        close(sockfd);
+        return 1;
+    }
+
+    printf("Connected to country chain server.\n");
+    printf("Type /quit to leave.\n");
+
+    while (running) {
+        fd_set readfds;
+
+        FD_ZERO(&readfds);
+        FD_SET(STDIN_FILENO, &readfds);
+        FD_SET(sockfd, &readfds);
+
+        int maxfd = sockfd;
+
+        if (STDIN_FILENO > maxfd) {
+            maxfd = STDIN_FILENO;
+        }
+
+        int result = select(maxfd + 1, &readfds, NULL, NULL, NULL);
+
+        if (result == -1) {
+            if (errno == EINTR) {
+                continue;
+            }
+
+            perror("select");
+            break;
+        }
+
+        // Process server updates first.
+        if (FD_ISSET(sockfd, &readfds)) {
+            handle_server_data(sockfd);
+        }
+
+        if (running &&
+            FD_ISSET(STDIN_FILENO, &readfds)) {
+            handle_user_line(sockfd);
+        }
+    }
+    close(sockfd);
+    return 0;
 }
-
