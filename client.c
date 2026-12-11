@@ -181,7 +181,7 @@ void handle_user_line(int sockfd) {
             fflush(stdout);
             return;
         }
-        snprintf(message, sizeof(message), "NAME %s", input);
+        snprintf(message, sizeof(message), "NAME %.*s", MAX_NAME, input);
         waiting_for_name = 0;
     // if they have name then its a guess in a game
     } else {
@@ -190,7 +190,7 @@ void handle_user_line(int sockfd) {
             return;
         }
 
-        snprintf(message, sizeof(message), "GUESS %s", input);
+        snprintf(message, sizeof(message), "GUESS %.*s", (int)(MAX_LINE - strlen("GUESS ") - 1), input);
     }
     // send meesage back with socket
     if (send_line(sockfd, message) == -1) {
