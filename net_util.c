@@ -1,7 +1,8 @@
 //useful functions
 
 /*Loops on write until all len bytes are sent. 
-Returns 0 for success, or -1 on error.
+Returns 0 for success, or -1 on error. 
+Drafted with help from Claude (the function structure, and what to code in each function)
 */
 int write_all(int fd, const char *buf, int len) {
     int counter = 0;
