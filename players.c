@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "player.h"
+#include "players.h"
 
 
 /* malloc, initialize (has_name = 0, score = 0), push on the list, 
@@ -77,7 +77,7 @@ don't remove here.*/
 void boadcast_line(struct player *top, const char *line) {
     for (struct player *p = top; p != NULL; p = p->next) {
         if (p->has_name) {
-            if (send_line(p->fd, line) < 0) {
+            if (sendfile(p->fd, line) < 0) {
                 fprintf(stderr, "Error sending to fd %d, closing\n", p->fd);
                 p->closing = 1;
             }
