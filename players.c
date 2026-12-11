@@ -1,29 +1,36 @@
+/*
+ * players.c,  linked list of connected players.
+ *
+ * player_add and player_remove are adapted from addclient/removeclient in
+ * the course's simpleselect.c demo (including the pointer-to-pointer
+ * removal trick). Drafted with help from Claude (Anthropic).
+ */
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
+#include <ctype.h>
+
 #include "players.h"
+#include "net_util.h"
 
-
-/* malloc, initialize (has_name = 0, score = 0), push on the list, 
-* return the new head.
-*/
 struct player *player_add(struct player *top, int fd, struct in_addr addr) {
-    struct player *new_player = malloc(sizeof(struct player));
-    if (new_player == NULL) {
+    struct player *p = malloc(sizeof(struct player));
+    if (p == NULL) {
         perror("malloc");
         exit(1);
     }
-    //initialize 
-    new_player->fd = fd;
-    new_player->ipaddr = addr;
-    new_player->has_name = 0;
-    new_player->score = 0;
-    new_player->next = top; // push onto the list
-    return new_player; // return the new head
+
+    p->fd = fd;
+    p->buf_len = 0;
+    p->buf[0] = '\0';
+    p->ipaddr = addr;
+    p->name[0] = '\0';
+    p->has_name = 0;
+    p->score = 0;
+    p->closing = 0;
+    p->next = top;
+    return p;
 }
 
-/* Unlink and free (use the demo's pointer-to-pointer trick). 
-Returns the new head.*/
 struct player *player_remove(struct player *top, int fd) {
     struct player **p = &top;
 
@@ -39,24 +46,34 @@ struct player *player_remove(struct player *top, int fd) {
     struct player *to_remove = *p;
     *p = to_remove->next;
     free(to_remove);
-
     return top;
 }
 
-/* Case-insensitive lookup among named players, else NULL.
-*/
+/* 1 if a and b are equal ignoring letter case. */
+static int names_equal(const char *a, const char *b) {
+    int i = 0;
+
+    while (a[i] != '\0' && b[i] != '\0') {
+        if (tolower((unsigned char) a[i]) != tolower((unsigned char) b[i])) {
+            return 0;
+        }
+        i++;
+    }
+    return a[i] == b[i];
+}
+
 struct player *player_find_name(struct player *top, const char *name) {
     for (struct player *p = top; p != NULL; p = p->next) {
-        if (p->has_name && strcasecmp(p->name, name) == 0) {
+        if (p->has_name && names_equal(p->name, name)) {
             return p;
         }
     }
     return NULL;
 }
 
-/* Number of players with has_name*/
 int player_count_named(struct player *top) {
     int count = 0;
+
     for (struct player *p = top; p != NULL; p = p->next) {
         if (p->has_name) {
             count++;
@@ -65,20 +82,16 @@ int player_count_named(struct player *top) {
     return count;
 }
 
-/*zero every score*/
 void player_reset_scores(struct player *top) {
     for (struct player *p = top; p != NULL; p = p->next) {
         p->score = 0;
     }
 }
 
-/*send_line to every named player; on failure set closing = 1, 
-don't remove here.*/
-void boadcast_line(struct player *top, const char *line) {
+void broadcast_line(struct player *top, const char *line) {
     for (struct player *p = top; p != NULL; p = p->next) {
-        if (p->has_name) {
-            if (sendfile(p->fd, line) < 0) {
-                fprintf(stderr, "Error sending to fd %d, closing\n", p->fd);
+        if (p->has_name && !p->closing) {
+            if (send_line(p->fd, line) == -1) {
                 p->closing = 1;
             }
         }

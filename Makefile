@@ -7,7 +7,7 @@ TEST_OBJS = test_game.o game.o
 
 HEADERS = $(wildcard *.h)FLAGS = -Wall -Werror -g
 
-all: server client
+all: server clients
 
 server: $(SERVER_OBJS)
 	$(CC) $(CFLAGS) -o $@ $(SERVER_OBJS)
@@ -25,4 +25,4 @@ test_game: $(TEST_OBJS)
 
 .PHONY: clean all
 clean:
-	rm *.o server client test_game
+	rm *.o server clients test_game
