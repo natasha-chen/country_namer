@@ -1,3 +1,4 @@
+// drafted with help from chatgpt (the function structure, and what to code in each function)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,14 +8,14 @@
 #define MAX_COUNTRIES 200
 #define MAX_COUNTRY_LEN 64
 
-static char countries[MAX_COUNTRIES][MAX_COUNTRY_LEN];
-static int used[MAX_COUNTRIES];
+char countries[MAX_COUNTRIES][MAX_COUNTRY_LEN];
+int used[MAX_COUNTRIES];
 
-static int country_count = 0;
-static int current_country = -1;
-static int round_number = 0;
-static int in_progress = 0;
-static char required_letter;
+int country_count = 0;
+int current_country = -1;
+int round_number = 0;
+int in_progress = 0;
+char required_letter;
 
 int game_load_countries(const char *filename) {
     FILE *fp = fopen(filename, "r");
@@ -30,10 +31,10 @@ int game_load_countries(const char *filename) {
     while (country_count < MAX_COUNTRIES &&
            fgets(line, sizeof(line), fp) != NULL) {
 
-        // Remove trailing newline or carriage return.
+        // remove trailing \n or \r
         line[strcspn(line, "\r\n")] = '\0';
 
-        // Skip empty lines.
+        // skip empty lines
         if (line[0] == '\0') {
             continue;
         }
@@ -58,26 +59,26 @@ void game_new_game(void) {
         return;
     }
 
-    // Reset all countries to unused.
+    // reset all countries to unused
     for (int i = 0; i < country_count; i++) {
         used[i] = 0;
     }
 
-    // Randomly select the starting country.
+    // randomly select the starting country
     current_country = rand() % country_count;
 
-    // Mark the starting country as used.
+    // set the starting country as used
     used[current_country] = 1;
 
-    // Get the last letter of the starting country.
+    // get the last letter of the starting country
     int len = strlen(countries[current_country]);
     required_letter = countries[current_country][len - 1];
 
-    // Initialize the game state.
+    // initialize the game state
     round_number = 1;
     in_progress = 1;
 
-    // Ensure the starting country has a valid next guess.
+    // make sure the starting country has a valid next guess
     game_fix_dead_end();
 }
 
@@ -105,32 +106,31 @@ void game_end(void) {
     in_progress = 0;
 }
 
-int game_submit_guess(const char *guess, char *accepted_country,
-                      int accepted_len) {
+int game_submit_guess(const char *guess, char *accepted_country, int accepted_len) {
 
-    // Check whether a game is active.
+    // check whether a game is active
     if (!in_progress) {
         return GUESS_NO_GAME;
     }
 
-    // Skip leading whitespace.
+    // skip leading whitespace
     while (isspace((unsigned char)*guess)) {
         guess++;
     }
 
-    // Find the length without trailing whitespace.
+    // find the length without trailing whitespace
     int len = strlen(guess);
 
     while (len > 0 && isspace((unsigned char)guess[len - 1])) {
         len--;
     }
 
-    // Reject empty or excessively long guesses.
+    // reject empty or excessively long guesses
     if (len == 0 || len >= MAX_COUNTRY_LEN) {
         return GUESS_NOT_COUNTRY;
     }
 
-    // Convert the guess to lowercase.
+    // convert the guess to lowercase
     char normalized[MAX_COUNTRY_LEN];
 
     for (int i = 0; i < len; i++) {
@@ -139,38 +139,36 @@ int game_submit_guess(const char *guess, char *accepted_country,
 
     normalized[len] = '\0';
 
-    // Check the required starting letter.
+    // check the required starting letter
     if (normalized[0] != required_letter) {
         return GUESS_BAD_LETTER;
     }
 
-    // Search for the country.
+    // search for the country
     for (int i = 0; i < country_count; i++) {
         if (strcmp(normalized, countries[i]) == 0) {
 
-            // Check whether the country has already been used.
+            // check whether the country has already been used
             if (used[i]) {
                 return GUESS_USED;
             }
 
-            // Copy the accepted country into the output buffer.
+            // copy the accepted country into the output buffer
             if (accepted_len <= len) {
                 return GUESS_NOT_COUNTRY;
             }
 
-            // Commit the valid guess.
+            // commit the valid guess
             used[i] = 1;
             current_country = i;
             required_letter = countries[i][len - 1];
             round_number++;
 
-            // Copy the accepted country.
+            // copy the accepted country
             strcpy(accepted_country, countries[i]);
-
             return GUESS_OK;
         }
     }
-
     return GUESS_NOT_COUNTRY;
 }
 
@@ -179,7 +177,7 @@ int game_fix_dead_end(void) {
         return 0;
     }
 
-    // Check whether there is still a valid guess.
+    // check whether there is still a valid guess
     for (int i = 0; i < country_count; i++) {
         if (!used[i] && countries[i][0] == required_letter) {
             return 0;
@@ -189,7 +187,7 @@ int game_fix_dead_end(void) {
     int available[MAX_COUNTRIES];
     int available_count = 0;
 
-    // Find unused countries that have a valid next guess.
+    // find unused countries that have a valid next guess
     for (int i = 0; i < country_count; i++) {
         if (used[i]) {
             continue;
@@ -209,12 +207,11 @@ int game_fix_dead_end(void) {
         }
     }
 
-    // Reset used countries if no playable chain remains.
+    // reset used countries if no playable countries are left
     if (available_count == 0) {
         for (int i = 0; i < country_count; i++) {
             used[i] = 0;
         }
-
         for (int i = 0; i < country_count; i++) {
             int len = strlen(countries[i]);
             char last_letter = countries[i][len - 1];
@@ -229,13 +226,13 @@ int game_fix_dead_end(void) {
         }
     }
 
-    // Handle a country list with no possible chain.
+    // end when no more countries are avaliable
     if (available_count == 0) {
         game_end();
         return 0;
     }
 
-    // Randomly select a playable replacement country.
+    // randomly choose an avaliable replacement country
     current_country = available[rand() % available_count];
     used[current_country] = 1;
 
